@@ -54,36 +54,6 @@ ask_port() {
     done
 }
 
-ask_targets() {
-    local input
-    while true; do
-        read -rp '请输入自有目标的公网 IPv4:端口，多项用空格分隔：' input
-        if python3 - "$input" > "$work/targets" <<'PY'
-import ipaddress
-import sys
-
-targets = sys.argv[1].split()
-if not targets:
-    sys.exit(1)
-for target in dict.fromkeys(targets):
-    try:
-        host, port = target.split(':')
-        ip = ipaddress.IPv4Address(host)
-        if not ip.is_global or ip.is_multicast or host.startswith('192.0.0.'):
-            sys.exit(1)
-        if not port.isascii() or not port.isdigit() or not 1 <= int(port) <= 65535:
-            sys.exit(1)
-    except ValueError:
-        sys.exit(1)
-    print(f'  - "{ip}:{int(port)}"')
-PY
-        then
-            return 0
-        fi
-        echo '请填写有效的公网 IPv4 和端口。'
-    done
-}
-
 write_units() {
     cat > "$work/$service" <<EOF
 [Unit]
@@ -159,16 +129,12 @@ install_app() {
     install -d -m 755 "$dir"
     download
     ask_port
-    ask_targets
     key=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
     mv -f "$dir/$name.new" "$dir/$name"
     install -m 700 "${BASH_SOURCE[0]}" "$dir/install.sh"
     write_units
     while true; do
-        {
-            printf 'listen: "0.0.0.0:%s"\napi_key: "%s"\ntimeout_seconds: 6\nallowed_targets:\n' "$port" "$key"
-            cat "$work/targets"
-        } > "$dir/config.yaml"
+        printf 'listen: "0.0.0.0:%s"\napi_key: "%s"\ntimeout_seconds: 6\nallowed_targets: []\n' "$port" "$key" > "$dir/config.yaml"
         if systemctl restart "$service" && ready; then break; fi
         systemctl stop "$service"
         [[ -n $(ss -H -ltn "sport = :$port") ]] || fail "服务启动失败，请查看 journalctl -u $service"
@@ -179,6 +145,7 @@ install_app() {
     systemctl enable "$service"
     systemctl enable --now "$timer"
     printf '安装完成：%s\n监听地址：0.0.0.0:%s\n接口：POST /check\nAPI Key：%s\n' "$latest" "$port" "$key"
+    echo "首次检测前，请在 $dir/config.yaml 的 allowed_targets 中登记待测服务，然后执行 systemctl restart $service。"
 }
 
 update_app() {

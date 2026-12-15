@@ -1,6 +1,4 @@
 listen: "127.0.0.1:8080"
 api_key: ""
 timeout_seconds: 6
-allowed_targets:
-  - "203.0.113.10:22"
-  - "203.0.113.10:443"
+allowed_targets: []

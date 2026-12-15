@@ -46,9 +46,6 @@ func load_config() (Config, error) {
 	if cfg.APIKey == "" || strings.ContainsAny(cfg.APIKey, " \t\r\n") {
 		return cfg, errors.New("请设置不含空白字符的 api_key")
 	}
-	if len(cfg.AllowedTargets) == 0 {
-		return cfg, errors.New("请在 allowed_targets 中登记目标 IP 和端口")
-	}
 	for _, value := range cfg.AllowedTargets {
 		target, err := netip.ParseAddrPort(value)
 		if err != nil || !valid_target(target) || target.String() != value {
