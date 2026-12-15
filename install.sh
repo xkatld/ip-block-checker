@@ -134,7 +134,7 @@ install_app() {
     install -m 700 "${BASH_SOURCE[0]}" "$dir/install.sh"
     write_units
     while true; do
-        printf 'listen: "0.0.0.0:%s"\napi_key: "%s"\ntimeout_seconds: 6\nallowed_targets: []\n' "$port" "$key" > "$dir/config.yaml"
+        printf 'listen: "0.0.0.0:%s"\napi_key: "%s"\ntimeout_seconds: 6\n' "$port" "$key" > "$dir/config.yaml"
         if systemctl restart "$service" && ready; then break; fi
         systemctl stop "$service"
         [[ -n $(ss -H -ltn "sport = :$port") ]] || fail "服务启动失败，请查看 journalctl -u $service"
@@ -145,7 +145,6 @@ install_app() {
     systemctl enable "$service"
     systemctl enable --now "$timer"
     printf '安装完成：%s\n监听地址：0.0.0.0:%s\n接口：POST /check\nAPI Key：%s\n' "$latest" "$port" "$key"
-    echo "首次检测前，请在 $dir/config.yaml 的 allowed_targets 中登记待测服务，然后执行 systemctl restart $service。"
 }
 
 update_app() {

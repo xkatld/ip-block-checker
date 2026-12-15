@@ -100,8 +100,8 @@ func check_handler(cfg Config) http.HandlerFunc {
 			respond(w, http.StatusBadRequest, map[string]string{"error": "请检查公网 IPv4、端口和协议，SSH 仅支持 22 端口"})
 			return
 		}
-		if !allowed[target.String()] {
-			respond(w, http.StatusForbidden, map[string]string{"error": "目标未登记"})
+		if len(allowed) > 0 && !allowed[target.String()] {
+			respond(w, http.StatusForbidden, map[string]string{"error": "目标不在已配置的允许范围内"})
 			return
 		}
 		result, err := probe(r.Context(), target, req.Mode, timeout)
