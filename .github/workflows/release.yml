@@ -1,0 +1,70 @@
+name: 构建并发布
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+      - name: 按主线提交逐个构建并发布
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CGO_ENABLED: '0'
+          GOOS: linux
+        run: |
+          set -euo pipefail
+          first=$(git log --first-parent --diff-filter=A --format=%H -- .github/workflows/release.yml | tail -1)
+          test -n "$first"
+          git rev-list --reverse --first-parent HEAD > "$RUNNER_TEMP/history"
+          index=0
+          started=false
+          head_sha=$(git rev-parse HEAD)
+          while read -r sha <&3; do
+            if [[ "$sha" == "$first" ]]; then started=true; fi
+            if [[ "$started" != true ]]; then continue; fi
+            tag="v$((1 + index / 100)).$((index / 10 % 10)).$((index % 10))"
+            index=$((index + 1))
+            if git show-ref --quiet --verify "refs/tags/$tag"; then
+              [[ $(git rev-list -1 "$tag") == "$sha" ]] || { echo "版本冲突：$tag"; exit 1; }
+              continue
+            fi
+            git checkout --detach "$sha"
+            out="$RUNNER_TEMP/$tag"
+            mkdir -p "$out"
+            for arch in amd64 arm64; do
+              if ! GOARCH="$arch" go build -mod=readonly -trimpath -ldflags='-s -w' -o "$out/ip-block-checker-linux-$arch" .; then
+                if [[ "$sha" == "$head_sha" ]]; then exit 1; fi
+                echo "::warning::历史提交 $sha 构建失败，保留版本号 $tag，继续构建后续提交"
+                continue 2
+              fi
+            done
+            (cd "$out" && sha256sum ip-block-checker-linux-* > SHA256SUMS)
+            latest=false
+            if [[ "$sha" == "$head_sha" ]]; then latest=true; fi
+            if [[ $(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null) == true ]]; then
+              gh release upload "$tag" "$out"/* --clobber
+              gh release edit "$tag" --target "$sha" --draft=false --latest="$latest"
+            else
+              gh release create "$tag" "$out"/* --target "$sha" --title "$tag" --notes "主线提交：$sha" --latest="$latest"
+            fi
+          done 3< "$RUNNER_TEMP/history"
